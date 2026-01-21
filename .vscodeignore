@@ -6,4 +6,11 @@ src/**
 .gitignore
 tsconfig.json
 vsc-extension-quickstart.md
-tslint.json
+.eslintrc.json
+
+# Source files in media/ (bundled version is used instead)
+media/editor.js
+media/editor.css
+
+# Legacy jsoneditor folder (replaced by vanilla-jsoneditor)
+jsoneditor/**

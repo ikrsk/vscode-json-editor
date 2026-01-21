@@ -2,3 +2,7 @@ out
 node_modules
 .vscode-test/
 *.vsix
+
+# Generated/bundled files
+media/editor.bundle.js
+media/jse-theme-dark.css

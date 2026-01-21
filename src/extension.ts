@@ -1,14 +1,11 @@
-'use strict';
 import * as vscode from 'vscode';
 import { JsonEditorPanel } from './JsonEditorPanel';
 
-// this method is called when your extension is activated
-// your extension is activated the very first time the command is executed
-// tslint:disable-next-line:export-name
+// This method is called when your extension is activated
+// Your extension is activated the very first time the command is executed
 export function activate(context: vscode.ExtensionContext): void {
-
     const startCommand = vscode.commands.registerCommand('vscode-json-editor.start', () => {
-        JsonEditorPanel.CreateOrShow(context.extensionPath);
+        JsonEditorPanel.CreateOrShow(context.extensionUri);
     });
 
     context.subscriptions.push(startCommand);

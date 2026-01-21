@@ -8,8 +8,14 @@
         "out": true,
         "**/node_modules": true
     },
-    "tslint.autoFixOnSave": true,
-    "tslint.ignoreDefinitionFiles": true,
+    "eslint.enable": true,
+    "eslint.validate": [
+        "javascript",
+        "typescript"
+    ],
+    "editor.codeActionsOnSave": {
+        "source.fixAll.eslint": "explicit"
+    },
     "cSpell.words": [
         "Affordance",
         "Logpoints",

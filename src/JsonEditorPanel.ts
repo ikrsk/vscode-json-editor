@@ -1,7 +1,6 @@
-'use strict';
-
-import * as path from 'path';
 import * as vscode from 'vscode';
+import * as path from 'path';
+import * as crypto from 'crypto';
 import { configurationSettings } from './globals/enums';
 
 export class JsonEditorPanel {
@@ -11,52 +10,100 @@ export class JsonEditorPanel {
     private static readonly extensionPrefix: string = 'vscode-json-editor';
 
     private readonly _panel: vscode.WebviewPanel;
-    private readonly _extensionPath: string;
+    private readonly _extensionUri: vscode.Uri;
     private _disposables: vscode.Disposable[] = [];
-    private _currentEditor: vscode.TextEditor;
+    private _currentEditor: vscode.TextEditor | undefined;
 
-    private constructor(extensionPath: string, column: vscode.ViewColumn, theme: string) {
-        this._extensionPath = extensionPath;
+    private constructor(extensionUri: vscode.Uri, column: vscode.ViewColumn, theme: string) {
+        this._extensionUri = extensionUri;
         this._currentEditor = vscode.window.activeTextEditor;
         this._panel = vscode.window.createWebviewPanel(JsonEditorPanel.viewType, "Json editor", column, {
             enableScripts: true,
             localResourceRoots: [
-                vscode.Uri.file(path.join(this._extensionPath, 'jsoneditor'))
+                vscode.Uri.file(path.join(this._extensionUri.fsPath, 'media'))
             ]
         });
-        this._panel.webview.html = this.getHtmlForWebview(this._extensionPath, theme);
+        this._panel.webview.html = this.getHtmlForWebview(theme);
+
+        // Send initial theme with theme URI
+        const themeUri = this._panel.webview.asWebviewUri(
+            vscode.Uri.file(path.join(this._extensionUri.fsPath, 'media', 'jse-theme-dark.css'))
+        );
+        this._panel.webview.postMessage({ type: 'setTheme', theme: theme, themeUri: themeUri.toString() });
 
         this._panel.onDidDispose(() => this.dispose(), null, this._disposables);
 
         this._panel.webview.onDidReceiveMessage(message => {
-            if (this._currentEditor) {
-                this._currentEditor.edit(editBuilder => {
-                    const range: vscode.Range = new vscode.Range(
-                        this._currentEditor.document.positionAt(0),
-                        this._currentEditor.document.positionAt(this._currentEditor.document.getText().length)
-                    );
+            if (message.type === 'changed' && this._currentEditor) {
+                const content = message.content as { json?: unknown; text?: string };
+                let newText: string;
 
-                    editBuilder.replace(range, message.json);
-                });
+                if (content.text != null) {
+                    newText = content.text;
+                } else {
+                    newText = JSON.stringify(content.json != null ? content.json : {}, null, 2);
+                }
+
+                const edit = new vscode.WorkspaceEdit();
+                const fullRange = new vscode.Range(
+                    this._currentEditor.document.positionAt(0),
+                    this._currentEditor.document.positionAt(this._currentEditor.document.getText().length)
+                );
+                edit.replace(this._currentEditor.document.uri, fullRange, newText);
+                vscode.workspace.applyEdit(edit);
             }
         });
 
         vscode.window.onDidChangeActiveTextEditor(() => this.onActiveEditorChanged());
         vscode.workspace.onDidSaveTextDocument(() => this.onDocumentChanged());
 
+        // Listen for VS Code theme changes
+        vscode.window.onDidChangeActiveColorTheme(() => {
+            const config = vscode.workspace.getConfiguration(JsonEditorPanel.extensionPrefix);
+            const themeSetting = config.get<string>(configurationSettings.theme) ?? 'auto';
+            if (themeSetting === 'auto') {
+                const detectedTheme = JsonEditorPanel.detectVSCodeTheme();
+                this.updateTheme(detectedTheme);
+            }
+        }, null, this._disposables);
+
         this.onActiveEditorChanged();
     }
 
-    // tslint:disable-next-line:function-name
-    public static CreateOrShow(extensionPath: string): void {
+    private updateTheme(theme: string): void {
+        const themeUri = this._panel.webview.asWebviewUri(
+            vscode.Uri.file(path.join(this._extensionUri.fsPath, 'media', 'jse-theme-dark.css'))
+        );
+        this._panel.webview.postMessage({ type: 'setTheme', theme: theme, themeUri: themeUri.toString() });
+    }
+
+    private static detectVSCodeTheme(): string {
+        const colorTheme = vscode.window.activeColorTheme;
+        // Map VS Code theme to JSON editor theme
+        // ColorThemeKind: Light = 1, Dark = 2, HighContrast = 3, HighContrastLight = 4
+        if (colorTheme.kind === vscode.ColorThemeKind.Dark ||
+            colorTheme.kind === vscode.ColorThemeKind.HighContrast) {
+            return 'dark';
+        }
+        return 'light';
+    }
+
+    public static CreateOrShow(extensionUri: vscode.Uri): void {
         const column = vscode.ViewColumn.Three;
         const config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration(this.extensionPrefix);
-        const theme: string = config.get(configurationSettings.theme);
+        let theme: string = config.get<string>(configurationSettings.theme) ?? 'auto';
+
+        // If theme is 'auto', detect from VS Code's current theme
+        if (theme === 'auto') {
+            theme = this.detectVSCodeTheme();
+        }
 
         if (JsonEditorPanel.currentPanel) {
             JsonEditorPanel.currentPanel._panel.reveal(column);
+            // Update theme if it changed (theme is already resolved above)
+            JsonEditorPanel.currentPanel.updateTheme(theme);
         } else {
-            JsonEditorPanel.currentPanel = new JsonEditorPanel(extensionPath, column, theme);
+            JsonEditorPanel.currentPanel = new JsonEditorPanel(extensionUri, column, theme);
         }
     }
 
@@ -74,56 +121,71 @@ export class JsonEditorPanel {
     }
 
     private getJson(): string {
-        let json: string = "";
         if (this._currentEditor) {
-            json = this._currentEditor.document.getText();
+            return this._currentEditor.document.getText();
         }
-        return json;
+        return '';
     }
 
     private onActiveEditorChanged(): void {
         if (vscode.window.activeTextEditor) {
             this._currentEditor = vscode.window.activeTextEditor;
-            const json: string = this.getJson();
-            this._panel.webview.postMessage({ json: json });
+            const jsonText: string = this.getJson();
+            try {
+                const json = JSON.parse(jsonText);
+                this._panel.webview.postMessage({ type: 'setJson', json: json });
+            } catch (e) {
+                // If JSON is invalid, send empty object
+                this._panel.webview.postMessage({ type: 'setJson', json: {} });
+            }
         }
     }
 
     private onDocumentChanged(): void {
-        const json: string = this.getJson();
-        this._panel.webview.postMessage({ json: json });
+        const jsonText: string = this.getJson();
+        try {
+            const json = JSON.parse(jsonText);
+            this._panel.webview.postMessage({ type: 'setJson', json: json });
+        } catch (e) {
+            // If JSON is invalid, send empty object
+            this._panel.webview.postMessage({ type: 'setJson', json: {} });
+        }
     }
 
-    private getHtmlForWebview(extensionPath: string, theme: string): string {
-        const mainScriptPathOnDisk = vscode.Uri.file(path.join(extensionPath, 'jsoneditor', 'main.js'));
-        const mainScriptUri = mainScriptPathOnDisk.with({ scheme: 'vscode-resource' });
-        const scriptPathOnDisk = vscode.Uri.file(path.join(extensionPath, 'jsoneditor', 'jsoneditor.min.js'));
-        const scriptUri = scriptPathOnDisk.with({ scheme: 'vscode-resource' });
+    private getHtmlForWebview(theme: string): string {
+        const webview = this._panel.webview;
+        const scriptUri = webview.asWebviewUri(
+            vscode.Uri.file(path.join(this._extensionUri.fsPath, 'media', 'editor.bundle.js'))
+        );
+        const styleUri = webview.asWebviewUri(
+            vscode.Uri.file(path.join(this._extensionUri.fsPath, 'media', 'editor.css'))
+        );
+        const themeUri = webview.asWebviewUri(
+            vscode.Uri.file(path.join(this._extensionUri.fsPath, 'media', 'jse-theme-dark.css'))
+        );
 
-        const cssPathOnDisk = vscode.Uri.file(path.join(extensionPath, 'jsoneditor', 'jsoneditor.min.css'));
-        const cssUri = cssPathOnDisk.with({ scheme: 'vscode-resource' });
+        const nonce = this.getNonce();
+        const themeClass = theme === 'dark' ? 'jse-theme-dark' : 'jse-theme-light';
+        const themeLink = theme === 'dark' ? `<link rel="stylesheet" href="${themeUri}">` : '';
 
-        const cssDarkPathOnDisk = vscode.Uri.file(path.join(extensionPath, 'jsoneditor', 'jsoneditor.dark.min.css'));
-        const cssDarkUri = cssDarkPathOnDisk.with({ scheme: 'vscode-resource' });
-        const darkTheme: string = theme === 'dark' ? `<link href="${cssDarkUri}" rel="stylesheet" type="text/css">` : '';
-
-        return `
-        <!DOCTYPE HTML>
-        <html>
+        return `<!DOCTYPE html>
+        <html lang="en">
         <head>
-            <!-- when using the mode "code", it's important to specify charset utf-8 -->
-            <meta http-equiv="Content-Type" content="text/html;charset=utf-8">
-
-            <link href="${cssUri}" rel="stylesheet" type="text/css">
-            ${darkTheme}
-            <script src="${scriptUri}"></script>
+            <meta charset="UTF-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https:; script-src 'nonce-${nonce}' 'unsafe-eval'; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource};">
+            <link rel="stylesheet" href="${styleUri}">
+            ${themeLink}
+            <title>JSON Editor</title>
         </head>
         <body>
-            <div id="jsoneditor"></div>
-
-            <script src="${mainScriptUri}"></script>
+            <div id="jsoneditor" class="${themeClass}"></div>
+            <script nonce="${nonce}" type="module" src="${scriptUri}"></script>
         </body>
-        </html>
-        `;
+        </html>`;
+    }
+
+    private getNonce(): string {
+        // Generate a cryptographically secure random nonce using Node.js crypto
+        return crypto.randomBytes(32).toString('base64');
     }
 }

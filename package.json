@@ -5,7 +5,7 @@
     "version": "0.3.0",
     "publisher": "nickdemayo",
     "engines": {
-        "vscode": "^1.24.0"
+        "vscode": "^1.74.0"
     },
     "icon": "resources/icon.png",
     "categories": [
@@ -17,10 +17,6 @@
         "editor",
         "tree",
         "preview"
-    ],
-    "activationEvents": [
-        "onLanguage:json",
-        "onCommand:vscode-json-editor.start"
     ],
     "main": "./out/src/extension",
     "repository": {
@@ -40,9 +36,10 @@
             "properties": {
                 "vscode-json-editor.theme": {
                     "type": "string",
-                    "default": "light",
-                    "description": "Set the theme for the editor ('light', 'dark'). Note: you must close/reopen any existing editors for the change to take effect.",
+                    "default": "auto",
+                    "description": "Set the theme for the editor. 'auto' will match VS Code's current theme, 'light' or 'dark' for manual override.",
                     "enum": [
+                        "auto",
                         "light",
                         "dark"
                     ]
@@ -51,20 +48,26 @@
         }
     },
     "scripts": {
-        "vscode:prepublish": "npm run compile",
+        "vscode:prepublish": "bun run compile && bun run bundle",
         "compile": "tsc -p ./",
+        "bundle": "bunx esbuild media/editor.js --bundle --format=esm --outfile=media/editor.bundle.js --external:vscode && bun run copy-themes",
+        "copy-themes": "bun -e \"const fs=require('fs');const path=require('path');['jse-theme-dark.css'].forEach(f=>{const src=path.join('node_modules/vanilla-jsoneditor/themes',f);const dest=path.join('media',f);if(fs.existsSync(src))fs.copyFileSync(src,dest);});\"",
         "watch": "tsc -watch -p ./",
-        "postinstall": "node ./node_modules/vscode/bin/install",
-        "test": "npm run compile && node ./node_modules/vscode/bin/test"
+        "lint": "eslint src --ext ts",
+        "lint:fix": "eslint src --ext ts --fix",
+        "test": "bun run compile && node ./node_modules/vscode/bin/test"
     },
     "devDependencies": {
-        "@types/mocha": "^2.2.42",
-        "@types/node": "^7.0.43",
-        "aqua": "^1.0.1",
-        "tslint": "^5.8.0",
-        "tslint-microsoft-contrib": "^5.0.3",
-        "typescript": "^2.6.1",
-        "vscode": "^1.1.6"
+        "@types/mocha": "^10.0.0",
+        "@types/node": "^20.0.0",
+        "@typescript-eslint/eslint-plugin": "^7.0.0",
+        "@typescript-eslint/parser": "^7.0.0",
+        "esbuild": "^0.24.0",
+        "eslint": "^8.57.0",
+        "typescript": "^5.5.0",
+        "@types/vscode": "^1.90.0"
     },
-    "dependencies": {}
+    "dependencies": {
+        "vanilla-jsoneditor": "^3.11.0"
+    }
 }

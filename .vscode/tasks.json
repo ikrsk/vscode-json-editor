@@ -4,8 +4,9 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "type": "npm",
-            "script": "watch",
+            "type": "shell",
+            "label": "watch",
+            "command": "bun run watch",
             "problemMatcher": "$tsc-watch",
             "isBackground": true,
             "presentation": {
@@ -17,15 +18,17 @@
             }
         },
         {
-            "type": "npm",
-            "script": "compile",
+            "type": "shell",
+            "label": "compile",
+            "command": "bun run compile",
             "problemMatcher": [
                 "$tsc"
             ]
         },
         {
-            "type": "npm",
-            "script": "vscode:prepublish",
+            "type": "shell",
+            "label": "vscode:prepublish",
+            "command": "bun run vscode:prepublish",
             "problemMatcher": [
                 "$tsc"
             ]
